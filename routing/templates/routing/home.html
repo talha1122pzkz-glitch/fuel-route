@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuel route</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c1915;
+      --muted: #5c564c;
+      --line: #e4ddd2;
+      --paper: #f6f3ee;
+      --panel: #fffdf9;
+      --green: #0f6e56;
+      --road: #1d4e89;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    header, form, #summary { padding: 0 22px; }
+    header { padding-top: 22px; }
+    h1 { font-size: 32px; margin: 0 0 6px; letter-spacing: -0.03em; }
+    p { line-height: 1.45; }
+    .lede { max-width: 720px; color: var(--muted); margin-top: 0; }
+    form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: end;
+      margin-bottom: 8px;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+    input {
+      font: 16px/1.3 ui-sans-serif, "Segoe UI", sans-serif;
+      padding: 10px 12px;
+      min-width: min(280px, 100%);
+      border: 1px solid #cfc6b8;
+      border-radius: 8px;
+      background: white;
+    }
+    button, .example {
+      font: 15px/1 ui-sans-serif, "Segoe UI", sans-serif;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      padding: 11px 14px;
+      cursor: pointer;
+    }
+    button[type="submit"] { background: var(--green); color: white; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 22px 12px; }
+    .example { background: white; border-color: var(--line); color: var(--ink); }
+    #status { min-height: 1.2em; color: var(--muted); margin: 0 0 8px; }
+    #status.error { color: #9f1239; }
+    #layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 380px) 1fr;
+      gap: 0;
+      min-height: 640px;
+      border-top: 1px solid var(--line);
+    }
+    #summary {
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      padding-top: 16px;
+      padding-bottom: 24px;
+    }
+    #map { min-height: 640px; background: #d9e2dc; }
+    .cost { font-size: 40px; margin: 0; letter-spacing: -0.03em; }
+    .meta { color: var(--muted); font-family: ui-sans-serif, "Segoe UI", sans-serif; font-size: 14px; }
+    ol { padding-left: 18px; }
+    li { margin: 0 0 12px; }
+    .stop-name { font-weight: 700; }
+    code {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 13px;
+      background: #efeae2;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    @media (max-width: 800px) {
+      #layout { grid-template-columns: 1fr; }
+      #summary { border-right: 0; border-bottom: 1px solid var(--line); }
+      #map { min-height: 420px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Fuel route</h1>
+    <p class="lede">Driving route inside the United States, the cheapest places to fuel a 500-mile tank, and the money spent at 10 miles per gallon.</p>
+  </header>
+  <form id="plan-form">
+    <label>Start
+      <input name="start" value="Chicago, IL" required>
+    </label>
+    <label>Finish
+      <input name="finish" value="Denver, CO" required>
+    </label>
+    <button type="submit">Plan route</button>
+  </form>
+  <div class="examples">
+    <button class="example" type="button" data-start="Chicago, IL" data-finish="Denver, CO">Chicago to Denver</button>
+    <button class="example" type="button" data-start="Seattle, WA" data-finish="Miami, FL">Seattle to Miami</button>
+    <button class="example" type="button" data-start="Boston, MA" data-finish="New York, NY">Boston to New York</button>
+  </div>
+  <p id="status">API: <code>GET /api/route/?start=Chicago,%20IL&amp;finish=Denver,%20CO</code></p>
+  <div id="layout">
+    <section id="summary">
+      <p class="meta">Plan a route to see the cost and the fuel stops.</p>
+    </section>
+    <div id="map"></div>
+  </div>
+  {% if initial_json %}{{ initial_json|json_script:"route-data" }}{% endif %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script>
+    const form = document.getElementById("plan-form");
+    const statusNode = document.getElementById("status");
+    const summary = document.getElementById("summary");
+    let map;
+
+    function el(tag, text) {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    function money(value) {
+      return "$" + Number(value).toFixed(2);
+    }
+
+    function draw(data) {
+      summary.replaceChildren();
+      const cost = data.total_fuel_cost_usd == null ? "Not possible" : money(data.total_fuel_cost_usd);
+      summary.append(el("p", "Total fuel cost"), el("p", cost));
+      summary.lastChild.className = "cost";
+      summary.append(el("p", data.note || ""));
+      const calls = data.external_calls || {};
+      const speed = data.cached
+        ? "Served from cache. No new map request."
+        : "Routing calls: " + calls.routing + ". Geocoding calls: " + calls.geocoding + ".";
+      summary.append(el(
+        "p",
+        data.distance_miles + " miles · " + data.duration_text + " · " + speed
+      ));
+      summary.lastChild.className = "meta";
+      if (data.fuel_stops && data.fuel_stops.length) {
+        const list = document.createElement("ol");
+        data.fuel_stops.forEach((stop) => {
+          const item = document.createElement("li");
+          const name = el("div", stop.name + " · " + stop.city + ", " + stop.state);
+          name.className = "stop-name";
+          item.append(
+            name,
+            el("div", money(stop.price_per_gallon_usd) + "/gal · " + stop.gallons_purchased + " gal · " + money(stop.cost_usd)),
+            el("div", "Mile " + stop.mile_along_route + ". " + stop.reason)
+          );
+          list.append(item);
+        });
+        summary.append(list);
+      }
+      if (data.map_url) {
+        const link = document.createElement("a");
+        link.href = data.map_url;
+        link.textContent = "Open this map";
+        summary.append(link);
+      }
+
+      if (!window.L || !data.route) return;
+      if (map) map.remove();
+      map = L.map("map");
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 19,
+        attribution: "Tiles &copy; Esri"
+      }).addTo(map);
+      const road = { type: "Feature", geometry: data.route, properties: {} };
+      L.geoJSON(road, { style: { color: "#ffffff", weight: 10, opacity: 1 } }).addTo(map);
+      const line = L.geoJSON(road, { style: { color: "#1d4ed8", weight: 6 } }).addTo(map);
+      const bounds = [];
+      function pin(lat, lon, color, label) {
+        const marker = L.circleMarker([lat, lon], {
+          radius: 8, color: color, fillColor: color, fillOpacity: 1, weight: 2
+        }).addTo(map);
+        marker.bindPopup(label);
+        bounds.push([lat, lon]);
+      }
+      pin(data.start.latitude, data.start.longitude, "#0f6e56", "Start: " + data.start.label);
+      (data.fuel_stops || []).forEach((stop) => {
+        pin(
+          stop.latitude,
+          stop.longitude,
+          "#c2410c",
+          stop.name + " — " + money(stop.cost_usd)
+        );
+      });
+      pin(data.finish.latitude, data.finish.longitude, "#1c1915", "Finish: " + data.finish.label);
+      if (line.getBounds().isValid()) map.fitBounds(line.getBounds(), { padding: [28, 28] });
+      else if (bounds.length) map.fitBounds(bounds, { padding: [28, 28] });
+    }
+
+    async function plan(start, finish) {
+      statusNode.className = "";
+      statusNode.textContent = "Planning the route…";
+      const params = new URLSearchParams({ start: start, finish: finish });
+      const response = await fetch("/api/route/?" + params.toString());
+      const data = await response.json();
+      if (!response.ok) {
+        statusNode.className = "error";
+        statusNode.textContent = data.error || "The route could not be planned.";
+        return;
+      }
+      statusNode.textContent = data.feasible
+        ? "Answered in " + data.elapsed_ms + " ms."
+        : data.fuel_plan_error;
+      draw(data);
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const start = form.elements.start.value;
+      const finish = form.elements.finish.value;
+      plan(start, finish);
+    });
+    document.querySelectorAll(".example").forEach((button) => {
+      button.addEventListener("click", () => {
+        form.elements.start.value = button.dataset.start;
+        form.elements.finish.value = button.dataset.finish;
+        plan(button.dataset.start, button.dataset.finish);
+      });
+    });
+    const embedded = document.getElementById("route-data");
+    if (embedded) {
+      const data = JSON.parse(embedded.textContent);
+      form.elements.start.value = data.start.input;
+      form.elements.finish.value = data.finish.input;
+      draw(data);
+    }
+  </script>
+</body>
+</html>

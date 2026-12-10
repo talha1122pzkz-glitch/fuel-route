@@ -1,0 +1,56 @@
+{
+  "info": {
+    "name": "Fuel Route API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "baseUrl", "value": "http://127.0.0.1:8000"}
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {"method": "GET", "url": "{{baseUrl}}/api/health/"}
+    },
+    {
+      "name": "Chicago to Denver",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/route/?start=Chicago,%20IL&finish=Denver,%20CO"
+      }
+    },
+    {
+      "name": "Boston to New York (within one tank)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/route/?start=Boston,%20MA&finish=New%20York,%20NY"
+      }
+    },
+    {
+      "name": "Seattle to Miami",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/route/?start=Seattle,%20WA&finish=Miami,%20FL"
+      }
+    },
+    {
+      "name": "New York to Los Angeles (POST JSON)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"New York, NY\",\n  \"finish\": \"Los Angeles, CA\"\n}"
+        },
+        "url": "{{baseUrl}}/api/route/"
+      }
+    },
+    {
+      "name": "Missing finish",
+      "request": {"method": "GET", "url": "{{baseUrl}}/api/route/?start=Chicago,%20IL"}
+    },
+    {
+      "name": "Outside the United States",
+      "request": {"method": "GET", "url": "{{baseUrl}}/api/route/?start=Toronto,%20ON&finish=Chicago,%20IL"}
+    }
+  ]
+}

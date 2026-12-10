@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+db.sqlite3
+routing/data/address_cache.json
+routing/data/geocode_cache.json
+routing/data/*.tmp
